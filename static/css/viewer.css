@@ -1,0 +1,89 @@
+.part-entry {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    background: rgba(255, 255, 255, 0.03);
+    border-radius: 10px;
+    margin-bottom: 8px;
+    border: 1px solid transparent;
+    transition: 0.2s;
+    cursor: pointer;
+}
+
+.part-entry:hover {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(59, 130, 246, 0.2);
+}
+
+.part-entry.active-selection {
+    background: rgba(59, 130, 246, 0.15);
+    border-color: var(--primary);
+}
+
+.part-meta {
+    display: flex;
+    flex-direction: column;
+}
+
+.part-name {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #fff;
+}
+
+.part-status {
+    font-size: 0.7rem;
+    color: rgba(255, 255, 255, 0.4);
+}
+
+.part-entry.active-selection .part-status {
+    color: var(--secondary);
+}
+
+.inspection-hub {
+    margin-top: 16px;
+}
+
+.toggle-icon {
+    width: 20px;
+    height: 20px;
+    opacity: 0.5;
+    transition: 0.2s;
+    color: var(--secondary);
+}
+
+.part-entry:hover .toggle-icon {
+    opacity: 1;
+}
+
+.eye-icon {
+    display: inline-block;
+    width: 18px;
+    height: 18px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2300d1ff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z'%3E%3C/path%3E%3Ccircle cx='12' cy='12' r='3'%3E%3C/circle%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-size: contain;
+}
+
+@keyframes pulse-fade {
+    0% {
+        opacity: 0.3;
+    }
+
+    50% {
+        opacity: 1;
+    }
+
+    100% {
+        opacity: 0.3;
+    }
+}
+
+.loading-indicator {
+    animation: pulse-fade 1.5s infinite;
+    color: var(--primary);
+    font-size: 0.8rem;
+    font-weight: 700;
+    text-align: center;
+}

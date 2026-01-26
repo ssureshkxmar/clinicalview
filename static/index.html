@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap"
+        rel="stylesheet">
+    <link rel="icon" type="image/x-icon" href="./favicon.ico">
+    <link href="./css/global.css" rel="stylesheet" />
+    <link href="./css/viewer.css" rel="stylesheet" />
+    <title>BioDigital Valve Engine</title>
+</head>
+
+<body>
+    <header class="navigation-bar">
+        <div class="brand">CLINICAL<span class="brand-bold">VIEW</span></div>
+        <div class="nav-cluster">
+            <button id="upload-ecg-btn" class="core-btn">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="17 8 12 3 7 8"></polyline>
+                    <line x1="12" y1="3" x2="12" y2="15"></line>
+                </svg>
+                Load ECG Frame
+            </button>
+            <input type="file" id="ecg-upload-input" style="display: none;" accept="image/*">
+            <div class="status-tag">ACTIVE ENGINE</div>
+        </div>
+    </header>
+
+    <main class="frame-layout">
+        <div id="viewport-container">
+            <div id="canvas-container"></div>
+            <!-- Engine Hooks -->
+            <input type="range" id="speed" min="0" max="2" step="0.01" value="0.8" style="display:none;" />
+        </div>
+
+        <aside class="control-panel">
+            <div class="ui-segment">
+                <h3 class="segment-label">System Control</h3>
+                <div class="input-row">
+                    <label>Dynamics Sync</label>
+                    <label class="switch">
+                        <input type="checkbox" id="modelToggle" checked>
+                        <span class="slider"></span>
+                    </label>
+                </div>
+
+                <div class="ui-segment" style="gap: 8px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <label style="font-weight: 600;">Neural Tempo</label>
+                        <button id="mute-btn" class="icon-btn" title="Toggle Audio">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="2">
+                                <path d="M11 5L6 9H2v6h4l5 4V5z"></path>
+                                <path id="sound-active" d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07">
+                                </path>
+                            </svg>
+                        </button>
+                    </div>
+                    <div class="input-row">
+                        <input type="range" id="bpm-input" min="40" max="180" value="72" style="flex: 1;" />
+                        <span id="bpm-display"
+                            style="min-width: 3ch; text-align: right; color: var(--secondary); font-weight: 700; margin-left: 8px;">72</span>
+                    </div>
+                </div>
+
+                <div class="input-row">
+                    <label>Layer Opacity</label>
+                    <select id="opacitySlider"
+                        style="background: #1e293b; color: white; border: 1px solid var(--border); border-radius: 4px;">
+                        <option value="1">100%</option>
+                        <option value="0.75">75%</option>
+                        <option value="0.5">50%</option>
+                        <option value="0.25">25%</option>
+                    </select>
+                </div>
+
+                <div class="ui-segment"
+                    style="margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border);">
+                    <h3 class="segment-label">Virtualization Form</h3>
+                    <div class="input-row">
+                        <select id="heartview-mode"
+                            style="width: 100%; background: #1e293b; color: var(--secondary); border: 1px solid var(--primary); border-radius: 6px; padding: 8px; font-weight: 700; font-size: 0.75rem;">
+                            <option value="solid">SOLID HIGH-FIDELITY</option>
+                            <option value="wire">WIREFRAME MESH</option>
+                            <option value="xray">X-RAY ANALYSIS</option>
+                            <option value="blueprint">CYAN BLUEPRINT</option>
+                            <option value="thermal">THERMAL FLOW</option>
+                            <option value="contrast">BIO-CONTRAST</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <div class="ui-segment">
+                <h3 class="segment-label">Tissue Layers</h3>
+                <div class="input-row"><label>Myocardium</label>
+                    <div class="slider-eye-group"><input type="range" id="Heartmuscles" min="0" max="1" step="0.01"
+                            value="1" />
+                        <div class="eye-toggle" data-target="Heartmuscles"></div>
+                    </div>
+                </div>
+                <div class="input-row"><label>Conduction Nodes</label>
+                    <div class="slider-eye-group"><input type="range" id="sanvan" min="0" max="1" step="0.01"
+                            value="1" />
+                        <div class="eye-toggle" data-target="sanvan"></div>
+                    </div>
+                </div>
+                <div class="input-row"><label>Interior Lattice</label>
+                    <div class="slider-eye-group"><input type="range" id="internal" min="0" max="1" step="0.01"
+                            value="1" />
+                        <div class="eye-toggle" data-target="internal"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="ui-segment">
+                <h3 class="segment-label">Vascular Network</h3>
+                <div class="input-row"><label>Aortic Arc</label>
+                    <div class="slider-eye-group"><input type="range" id="Largevessels" min="0" max="1" step="0.01"
+                            value="1" />
+                        <div class="eye-toggle" data-target="Largevessels"></div>
+                    </div>
+                </div>
+                <div class="input-row"><label>Micro-vessel</label>
+                    <div class="slider-eye-group"><input type="range" id="Smallvessels" min="0" max="1" step="0.01"
+                            value="1" />
+                        <div class="eye-toggle" data-target="Smallvessels"></div>
+                    </div>
+                </div>
+                <div class="input-row"><label>Sup. Vena Cava</label>
+                    <div class="slider-eye-group"><input type="range" id="SVenaCava" min="0" max="1" step="0.01"
+                            value="1" />
+                        <div class="eye-toggle" data-target="SVenaCava"></div>
+                    </div>
+                </div>
+                <div class="input-row"><label>Inf. Vena Cava</label>
+                    <div class="slider-eye-group"><input type="range" id="IVenaCava" min="0" max="1" step="0.01"
+                            value="1" />
+                        <div class="eye-toggle" data-target="IVenaCava"></div>
+                    </div>
+                </div>
+                <div class="input-row"><label>Pulmonary Trunk</label>
+                    <div class="slider-eye-group"><input type="range" id="Pulmonaryvessels" min="0" max="1" step="0.01"
+                            value="1" />
+                        <div class="eye-toggle" data-target="Pulmonaryvessels"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="ui-segment">
+                <h3 class="segment-label">Cardiac Chambers</h3>
+                <div class="input-row"><label>Atrial Left</label>
+                    <div class="slider-eye-group"><input type="range" id="la" min="0" max="1" step="0.01" value="1" />
+                        <div class="eye-toggle" data-target="la"></div>
+                    </div>
+                </div>
+                <div class="input-row"><label>Atrial Right</label>
+                    <div class="slider-eye-group"><input type="range" id="ra" min="0" max="1" step="0.01" value="1" />
+                        <div class="eye-toggle" data-target="ra"></div>
+                    </div>
+                </div>
+                <div class="input-row"><label>Ventricle Left</label>
+                    <div class="slider-eye-group"><input type="range" id="lv" min="0" max="1" step="0.01" value="1" />
+                        <div class="eye-toggle" data-target="lv"></div>
+                    </div>
+                </div>
+                <div class="input-row"><label>Ventricle Right</label>
+                    <div class="slider-eye-group"><input type="range" id="rv" min="0" max="1" step="0.01" value="1" />
+                        <div class="eye-toggle" data-target="rv"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="ui-segment">
+                <h3 class="segment-label">Valve Mechanics</h3>
+                <div class="input-row"><label>Mitral Valve</label>
+                    <div class="slider-eye-group"><input type="range" id="bicuspid" min="0" max="1" step="0.01"
+                            value="1" />
+                        <div class="eye-toggle" data-target="bicuspid"></div>
+                    </div>
+                </div>
+                <div class="input-row"><label>Tricuspid Valve</label>
+                    <div class="slider-eye-group"><input type="range" id="tricuspid" min="0" max="1" step="0.01"
+                            value="1" />
+                        <div class="eye-toggle" data-target="tricuspid"></div>
+                    </div>
+                </div>
+                <div class="input-row"><label>General Valves</label>
+                    <div class="slider-eye-group"><input type="range" id="valves" min="0" max="1" step="0.01"
+                            value="1" />
+                        <div class="eye-toggle" data-target="valves"></div>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <div class="monitor-cluster">
+            <div class="monitor-frame">
+                <div class="monitor-head">
+                    <span>NEURAL TELEMETRY</span>
+                    <span id="ecg-bpm-val" class="pulse-val">--</span> <small>BPM</small>
+                </div>
+                <canvas id="ecg-canvas"></canvas>
+
+                <div id="live-analysis-charts"
+                    style="display: none; margin-top: 16px; border-top: 1px solid var(--border); padding-top: 16px;">
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                        <div>
+                            <span
+                                style="display: block; color: rgba(255,255,255,0.3); font-size: 0.6rem; margin-bottom: 4px; font-weight: 700;">R-R
+                                TACHOGRAM</span>
+                            <canvas id="live-tachogram" style="width: 100%; height: 50px;"></canvas>
+                        </div>
+                        <div>
+                            <span
+                                style="display: block; color: rgba(255,255,255,0.3); font-size: 0.6rem; margin-bottom: 4px; font-weight: 700;">DISTRIBUTION</span>
+                            <canvas id="live-distribution" style="width: 100%; height: 50px;"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="monitor-diagnosis"
+                    style="margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); display: none;">
+                    <span
+                        style="display: block; color: rgba(255,255,255,0.3); font-size: 0.65rem; margin-bottom: 4px; font-weight: 700;">ENGINE
+                        DIAGNOSIS</span>
+                    <span id="monitor-diagnosis-text"
+                        style="color: #fff; font-weight: 700; font-size: 0.9rem;">--</span>
+                </div>
+
+                <div id="monitor-summary-box" style="display: none; margin-top: 15px;">
+                    <p id="summary-text"
+                        style="font-size: 0.9rem; color: #94a3b8; line-height: 1.6; background: rgba(0,0,0,0.2); padding: 15px; border-radius: 8px; border-left: 3px solid var(--secondary); white-space: pre-wrap;">
+                    </p>
+                    <div style="display: flex; gap: 8px; margin-top: 10px;">
+                        <select id="summary-lang"
+                            style="background: #1e293b; color: white; border: 1px solid var(--border); border-radius: 4px; font-size: 0.75rem; flex: 1;">
+                            <option value="en-US">English</option>
+                            <option value="hi-IN">Hindi</option>
+                            <option value="ta-IN">Tamil</option>
+                        </select>
+                        <button id="summary-speak-btn"
+                            style="background: var(--primary); border: none; border-radius: 4px; padding: 4px 10px; cursor: pointer;">🔊</button>
+                    </div>
+                    <button id="view-anatomy-btn" class="action-trigger" style="padding: 10px; font-size: 0.75rem;">🔍
+                        INSPECT TARGETED TISSUE</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="detailed-inspection-section" style="display: none;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                <span
+                    style="font-size: 0.7rem; font-weight: 700; color: var(--secondary); letter-spacing: 0.1em;">ANATOMICAL
+                    INSPECTOR</span>
+                <button id="close-inspector-btn"
+                    style="background:none; border:none; color:#64748b; font-size: 1.2rem; cursor:pointer;">&times;</button>
+            </div>
+            <div id="inspection-parts-list" style="max-height: 240px; overflow-y: auto; padding-right: 4px;"></div>
+            <button id="reset-inspection-btn" class="action-trigger"
+                style="background: transparent; border: 1px solid var(--primary); color: var(--primary); margin-top: 10px; font-size: 0.7rem; padding: 8px;">RESET
+                INTERFACE</button>
+        </div>
+    </main>
+
+    <div id="ecg-modal" class="overlay-modal">
+        <div class="modal-base">
+            <div class="modal-top">
+                <h2 style="margin:0;">Clinical Pulse Analysis</h2>
+                <button id="close-ecg-modal"
+                    style="background:none; border:none; color:#64748b; font-size: 1.5rem; cursor:pointer;">&times;</button>
+            </div>
+            <div class="modal-inner">
+                <div id="ecg-loading"
+                    style="display: none; flex-direction: column; align-items: center; justify-content: center; height: 350px;">
+                    <div class="neural-scanner">
+                        <div class="scan-beam"></div>
+                        <div class="core-pulse"></div>
+                    </div>
+                    <p style="margin-top: 32px; font-weight: 700; letter-spacing: 0.1em; color: var(--secondary);">
+                        INITIALIZING NEURAL PULSE SCAN...</p>
+                    <div
+                        style="font-family: monospace; font-size: 0.7rem; color: rgba(255,255,255,0.3); margin-top: 8px;">
+                        ACQUIRING 12-LEAD GEOMETRY</div>
+                </div>
+                <div id="ecg-results" style="display: none;">
+                    <div class="prediction-box">
+                        <h3 style="margin:0; font-size: 0.8rem; opacity: 0.5;">PREDICTED ANOMALY</h3>
+                        <p id="prediction-text" class="highlight-text">Normal</p>
+                    </div>
+
+                    <div class="analysis-section">
+                        <div class="grid-visuals">
+                            <div class="visual-item"><label class="block-title">RAW CAPTURE</label><img
+                                    id="res-original" src=""></div>
+                            <div class="visual-item"><label class="block-title">MONOCHROME</label><img
+                                    id="res-grayscale" src=""></div>
+                        </div>
+                    </div>
+
+                    <div class="analysis-section">
+                        <label class="block-title">CHANNEL SEGMENTATION</label>
+                        <div class="grid-visuals">
+                            <div class="visual-item"><img id="res-leads" src=""></div>
+                            <div class="visual-item"><img id="res-long-lead" src=""></div>
+                        </div>
+                    </div>
+
+                    <div class="analysis-section">
+                        <label class="block-title">PRE-PROCESSING & THRESHOLDING</label>
+                        <div class="grid-visuals">
+                            <div class="visual-item"><img id="res-processed" src=""></div>
+                            <div class="visual-item"><img id="res-processed-long" src=""></div>
+                        </div>
+                    </div>
+
+                    <div class="analysis-section">
+                        <label class="block-title">NEURAL CONTOURING & EXTRACTION</label>
+                        <img id="res-contours" src="" style="width: 100%; border-radius: 12px;">
+                    </div>
+
+                    <div class="analysis-section">
+                        <label class="block-title">1D SIGNAL DISCRETIZATION (1-12 LEADS)</label>
+                        <div class="terminal-box" style="margin-top: 10px;">
+                            <pre id="res-signal-data">Awaiting discretization...</pre>
+                        </div>
+                    </div>
+
+                    <div class="analysis-section">
+                        <label class="block-title">LATENT SPACE MAPPING (DIMENSIONALITY REDUCTION)</label>
+                        <div class="terminal-box" style="margin-top: 10px;">
+                            <pre id="res-dimensionality">Mapping latent features...</pre>
+                        </div>
+                    </div>
+
+
+                    <div id="digital-twin-bridge" class="prediction-box"
+                        style="background: rgba(59, 130, 246, 0.05); border-color: var(--primary); display: none;">
+                        <p style="color: #cbd5e1; font-size: 0.9rem;">High-fidelity signal generated. Sync with Neural
+                            Analysis Portal?</p>
+                        <button id="approve-digital-twin" class="action-trigger" style="margin-top: 10px;">🚀 INITIALIZE
+                            ADVANCED ANALYSIS</button>
+                    </div>
+
+                    <div id="advanced-analysis-section"
+                        style="display: none; margin-top: 24px; border-top: 2px solid var(--border); padding-top: 24px;">
+                        <iframe id="analysis-iframe"
+                            style="width: 100%; height: 800px; border: none; border-radius: 12px; background: #020617;"></iframe>
+
+                        <button id="apply-to-simulation" class="action-trigger"
+                            style="background: var(--secondary); margin-top: 20px;">🧬 COMMIT TO LIVE MONITOR</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Legacy Hooks for Engine -->
+    <div style="display:none;">
+        <div id="wait-screen"></div>
+        <input id="analysisFrame" />
+        <div id="analysisMode"></div>
+        <div id="patient-cycle-img"></div>
+        <div id="patient-thickness-img"></div>
+        <div id="analysis-grid"></div>
+    </div>
+
+    <script type="module" crossorigin src="./assets/index-928b963b.js"></script>
+    <script src="./js/main.js" defer></script>
+</body>
+
+</html>
