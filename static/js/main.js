@@ -200,6 +200,209 @@ class PulseVisualizer {
     }
 }
 
+// User State
+const UserState = {
+    email: null,
+    name: null,
+    picture: null
+};
+
+// --- Google Auth & History Logic ---
+function setupGoogleAuth() {
+    window.handleCredentialResponse = (response) => {
+        try {
+            const base64Url = response.credential.split('.')[1];
+            const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+            const jsonPayload = decodeURIComponent(window.atob(base64).split('').map(function (c) {
+                return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
+            }).join(''));
+
+            const payload = JSON.parse(jsonPayload);
+            UserState.email = payload.email;
+            UserState.name = payload.name;
+            UserState.picture = payload.picture;
+
+            updateAuthUI(true);
+            loadHistory();
+        } catch (e) {
+            console.error("Auth Error", e);
+        }
+    };
+
+    // If Google Auth fails due to origin mismatch, we allow Guest Mode
+    if (window.google && window.google.accounts) {
+        try {
+            google.accounts.id.initialize({
+                client_id: "1001831003943-eqr8jof0hgto4ns1in822f8qgu8e74mp.apps.googleusercontent.com",
+                callback: window.handleCredentialResponse,
+                auto_select: false
+            });
+
+            google.accounts.id.renderButton(
+                document.getElementById("google-login-btn"),
+                { theme: "outline", size: "medium" }
+            );
+        } catch (err) {
+            console.warn("Clinical Engine: Google Auth restricted on this origin. Falling back to Local Session.");
+            useGuestMode();
+        }
+    } else {
+        useGuestMode();
+    }
+}
+
+function useGuestMode() {
+    console.log("Initializing in Local Medical Mode (Guest).");
+    const container = document.getElementById("google-login-btn");
+    if (container) {
+        container.innerHTML = `<button class="core-btn" style="background: #1e293b; color: #94a3b8; font-size: 0.75rem;" onclick="activateGuestSession()">ENTER AS GUEST MD</button>`;
+    }
+}
+
+window.activateGuestSession = () => {
+    UserState.email = "guest.md@clinical.view";
+    UserState.name = "Guest Medical Officer";
+    UserState.picture = "https://img.icons8.com/ios-filled/50/3b82f6/user-male-circle.png";
+    updateAuthUI(true);
+    loadHistory();
+};
+
+function updateAuthUI(isLoggedIn) {
+    const loginBtn = document.getElementById('google-login-btn');
+    const profile = document.getElementById('user-profile-section');
+
+    if (isLoggedIn) {
+        if (loginBtn) loginBtn.style.display = 'none';
+        if (profile) {
+            profile.style.display = 'flex';
+            document.getElementById('user-name-disp').innerText = UserState.name;
+            document.getElementById('user-email-disp').innerText = UserState.email;
+            document.getElementById('user-avatar').src = UserState.picture;
+        }
+    } else {
+        if (loginBtn) loginBtn.style.display = 'block';
+        if (profile) profile.style.display = 'none';
+    }
+}
+
+function setupHistoryUI() {
+    const toggle = document.getElementById('history-toggle-btn');
+    const sidebar = document.getElementById('history-sidebar');
+    const close = document.getElementById('close-history-btn');
+
+    if (toggle && sidebar) {
+        toggle.onclick = () => {
+            sidebar.classList.toggle('active');
+            if (sidebar.classList.contains('active') && UserState.email) loadHistory();
+        };
+    }
+
+    if (close && sidebar) {
+        close.onclick = () => sidebar.classList.remove('active');
+    }
+
+    const signOut = document.getElementById('sign-out-btn');
+    if (signOut) {
+        signOut.onclick = () => {
+            UserState.email = null;
+            UserState.name = null;
+            UserState.picture = null;
+            updateAuthUI(false);
+            if (sidebar) sidebar.classList.remove('active');
+            google.accounts.id.disableAutoSelect();
+        };
+    }
+}
+
+async function loadHistory() {
+    if (!UserState.email) return;
+
+    const list = document.getElementById('history-list');
+    list.innerHTML = '<div style="padding:20px; text-align:center;">Loading...</div>';
+
+    try {
+        const res = await fetch(`/history/${UserState.email}`);
+        const data = await res.json();
+        renderHistory(data);
+    } catch (e) {
+        console.error("History fetch error", e);
+        list.innerText = "Error loading history.";
+    }
+}
+
+function renderHistory(items) {
+    const list = document.getElementById('history-list');
+    list.innerHTML = '';
+
+    if (!items || items.length === 0) {
+        list.innerHTML = '<div style="padding: 20px; text-align: center; color: rgba(255,255,255,0.3); font-size: 0.8rem;">No analysis history found.</div>';
+        return;
+    }
+
+    items.forEach(item => {
+        const div = document.createElement('div');
+        div.className = 'history-item';
+
+        const date = new Date(item.timestamp).toLocaleString();
+
+        div.innerHTML = `
+            <div class="history-date">${date}</div>
+            <div class="history-diagnosis">${item.prediction}</div>
+            <div class="history-bpm">❤️ ${item.bpm} BPM</div>
+        `;
+
+        div.onclick = () => loadHistoryItem(item.id);
+        list.appendChild(div);
+    });
+}
+
+async function loadHistoryItem(id) {
+    try {
+        const res = await fetch(`/history/item/${id}`);
+        if (!res.ok) throw new Error("Not found");
+        const data = await res.json();
+
+        // Populate specific UI
+        document.getElementById('ecg-modal').classList.add('active');
+        document.getElementById('ecg-loading').style.display = 'none';
+        document.getElementById('ecg-results').style.display = 'block';
+
+        // Populate Fields
+        document.getElementById('prediction-text').innerText = data.prediction;
+        document.getElementById('monitor-diagnosis-text').innerText = data.prediction;
+
+        document.getElementById('res-original').src = data.images.original;
+        document.getElementById('res-grayscale').src = data.images.grayscale;
+        document.getElementById('res-leads').src = data.images.leads;
+        document.getElementById('res-long-lead').src = data.images.long_lead;
+        document.getElementById('res-processed').src = data.images.preprocessed;
+        document.getElementById('res-processed-long').src = data.images.preprocessed_long;
+        document.getElementById('res-contours').src = data.images.contours;
+
+        document.getElementById('res-signal-data').innerText = JSON.stringify(data.signal_1d, null, 2);
+        document.getElementById('res-dimensionality').innerText = JSON.stringify(data.dimensional_reduction, null, 2);
+
+        // Re-init Twin Bridge if available
+        const twin = document.getElementById('digital-twin-bridge');
+        const trigger = document.getElementById('approve-digital-twin');
+        const sync = document.getElementById('advanced-analysis-section');
+        const frame = document.getElementById('analysis-iframe');
+
+        if (twin && data.mat_file_generated) {
+            twin.style.display = 'block';
+            trigger.onclick = () => {
+                sync.style.display = 'block';
+                frame.src = 'http://localhost:8501/?file=' + encodeURIComponent('results/' + data.mat_file_generated);
+                sync.scrollIntoView({ behavior: 'smooth' });
+            }
+        }
+
+    } catch (e) {
+        console.error("Load item error", e);
+        alert("Failed to load historical data.");
+    }
+}
+
 function renderMiniCharts(bpm) {
     const tBox = document.getElementById('live-analysis-charts');
     if (!tBox) return;
@@ -377,6 +580,282 @@ function renderAdvancedCharts(rhythm) {
     }
 }
 
+// --- Global Registry ---
+const TISSUE_MAP = {
+    'la': 'Left Atrium', 'ra': 'Right Atrium', 'lv': 'Left Ventricle', 'rv': 'Right Ventricle',
+    'Largevessels': 'Aortic Arc', 'Smallvessels': 'Micro-vessel', 'SVenaCava': 'Sup. Vena Cava', 'IVenaCava': 'Inf. Vena Cava', 'Pulmonaryvessels': 'Pulmonary Trunk',
+    'Heartmuscles': 'Myocardium', 'sanvan': 'Conduction Nodes', 'internal': 'Interior Lattice',
+    'bicuspid': 'Mitral Valve', 'tricuspid': 'Tricuspid Valve', 'valves': 'General Valves'
+};
+
+let lastAnalysisResult = null;
+
+const AssistantState = {
+    isListening: false,
+    selectedLang: 'en-US'
+};
+
+function speak(text) {
+    if (!text) return;
+    window.speechSynthesis.cancel();
+    const ut = new SpeechSynthesisUtterance(text);
+    ut.lang = AssistantState.selectedLang;
+    ut.rate = 1.0;
+    ut.pitch = 1.1;
+    window.speechSynthesis.speak(ut);
+}
+
+// Simple Markdown Renderer for Chat
+function md(text) {
+    if (!text) return "";
+    if (text.includes('|')) {
+        const lines = text.trim().split('\n');
+        let html = '<div class="table-container"><table>';
+        let hasStarted = false;
+        lines.forEach((line) => {
+            if (line.includes('---')) return;
+            if (!line.includes('|')) return;
+            const cells = line.split('|').map(c => c.trim()).filter((c, i, a) => !(i === 0 && c === '') && !(i === a.length - 1 && c === ''));
+            if (cells.length === 0) return;
+            const tag = !hasStarted ? 'th' : 'td';
+            html += '<tr>' + cells.map(c => `<${tag}>${c}</${tag}>`).join('') + '</tr>';
+            hasStarted = true;
+        });
+        html += '</table></div>';
+        return html;
+    }
+    return text.replace(/\*\*(.*?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
+}
+
+function setupAIChat() {
+    const fab = document.getElementById('chat-fab');
+    const windowEl = document.getElementById('chat-window');
+    const closeBtn = document.getElementById('close-chat');
+    const sendBtn = document.getElementById('chat-send');
+    const micBtn = document.getElementById('chat-voice-btn');
+    const langSelect = document.getElementById('chat-lang');
+    const input = document.getElementById('chat-input');
+    const messages = document.getElementById('chat-messages');
+
+    // Action Bar Elements
+    const reviewBtn = document.getElementById('chat-review-btn');
+    const uploadTrigger = document.getElementById('chat-upload-btn');
+    const fileInput = document.getElementById('chat-file-input');
+
+    if (!fab || !windowEl) return;
+
+    fab.onclick = () => windowEl.classList.toggle('active');
+    closeBtn.onclick = () => windowEl.classList.remove('active');
+
+    // Action Bar Elements
+    const chatReviewBtn = document.getElementById('chat-review-btn');
+    const chatUploadBtn = document.getElementById('chat-upload-btn');
+    const chatFileInput = document.getElementById('chat-file-input');
+
+    if (chatReviewBtn) {
+        chatReviewBtn.onclick = () => {
+            if (!lastAnalysisResult) {
+                appendMessage("I don't have a heartbeat record to analyze. Please upload an ECG frame first.", "bot");
+                return;
+            }
+            const lang = AssistantState.selectedLang;
+            let report = (lang === 'ta-IN') ?
+                `**முழுமையான இதய ஆய்வு அறிக்கை:**\n\nநாடி துடிப்பு: ${lastAnalysisResult.bpm} BPM.\nமுடிவு: ${lastAnalysisResult.prediction}.\nநிலை: பதிவு செய்யப்பட்டது.` :
+                `**COMPREHENSIVE NEURAL SCAN REVIEW**\n\n**Vital Metrics:**\n- Analyzed Heart Rate: ${lastAnalysisResult.bpm} BPM\n- Systemic Conclusion: ${lastAnalysisResult.prediction}\n- Synchronized Peaks: ${lastAnalysisResult.peak_count}\n\n**Observation:**\nThe digitized pulse stream indicates **${lastAnalysisResult.prediction}**. All telemetry data has been committed to your clinical record.`;
+            appendMessage(report, 'bot');
+        };
+    }
+
+    if (chatUploadBtn && chatFileInput) {
+        chatUploadBtn.onclick = () => chatFileInput.click();
+        chatFileInput.onchange = (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                appendMessage(`**Targeting Frame:** \`${file.name}\``, 'user');
+                const mainInput = document.getElementById('ecg-upload-input');
+                if (mainInput) {
+                    const dt = new DataTransfer();
+                    dt.items.add(file);
+                    mainInput.files = dt.files;
+                    mainInput.dispatchEvent(new Event('change', { bubbles: true }));
+                    appendMessage("Initializing medical-grade pulse digitization...", "bot");
+                }
+            }
+        };
+    }
+
+    if (langSelect) {
+        langSelect.onchange = (e) => {
+            AssistantState.selectedLang = e.target.value;
+            speak(AssistantState.selectedLang === 'en-US' ? "Language changed to English" : "Language updated");
+        };
+    }
+
+    // Action: Review Last Analysis
+    const performReview = () => {
+        if (!lastAnalysisResult) {
+            appendMessage("I don't have a recent heartbeat scan in my neural buffer. Please upload an ECG frame for processing.", "bot");
+            return;
+        }
+        const lang = AssistantState.selectedLang;
+        let report = (lang === 'ta-IN') ?
+            `**முழுமையான இதய ஆய்வு அறிக்கை:**\n\nநாடி துடிப்பு: ${lastAnalysisResult.bpm} BPM.\nமுடிவு: ${lastAnalysisResult.prediction}.` :
+            `**NEURAL SCAN REVIEW**\n- Heart Rate: ${lastAnalysisResult.bpm} BPM\n- Conclusion: ${lastAnalysisResult.prediction}\n- Peaks: ${lastAnalysisResult.peak_count}\n\nWaveform digitization complete. Findings committed to profile.`;
+        appendMessage(report, 'bot');
+    };
+    if (reviewBtn) reviewBtn.onclick = performReview;
+
+    // Action: Upload Image
+    if (uploadTrigger && fileInput) {
+        uploadTrigger.onclick = () => fileInput.click();
+        fileInput.onchange = (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                appendMessage(`**Importing Frame:** \`${file.name}\``, 'user');
+                const mainInput = document.getElementById('ecg-upload-input');
+                if (mainInput) {
+                    const dt = new DataTransfer();
+                    dt.items.add(file);
+                    mainInput.files = dt.files;
+                    mainInput.dispatchEvent(new Event('change', { bubbles: true }));
+                    appendMessage("Initializing neural scanning gateway...", "bot");
+                }
+            }
+        };
+    }
+
+    const appendMessage = (text, type, isImage = false) => {
+        const div = document.createElement('div');
+        div.className = `message ${type}`;
+        if (isImage) {
+            div.innerHTML = `<img src="${text}" alt="Generated Image">`;
+            speak("I have generated the medical reference image as requested.");
+        } else {
+            div.innerHTML = md(text);
+        }
+        messages.appendChild(div);
+        messages.scrollTop = messages.scrollHeight;
+        if (type === 'bot' && !isImage) speak(text.replace(/\*\*|#|\|/g, ' '));
+    };
+
+    const processCommand = (text) => {
+        const cmd = text.toLowerCase();
+        if (cmd.includes('sign out') || cmd.includes('logout')) {
+            document.getElementById('sign-out-btn')?.click();
+            appendMessage("Session terminated.", "bot");
+            return true;
+        }
+        if (cmd.includes('history')) {
+            document.getElementById('history-toggle-btn')?.click();
+            appendMessage("Opening history.", "bot");
+            return true;
+        }
+        if (cmd.includes('review') || cmd.includes('last analysis')) {
+            performReview();
+            return true;
+        }
+        return false;
+    };
+
+    const sendMessage = async (manualText) => {
+        const text = manualText || input.value.trim();
+        if (!text) return;
+
+        if (!manualText) input.value = '';
+        appendMessage(text, 'user');
+
+        if (processCommand(text)) return;
+
+        const loadingDiv = document.createElement('div');
+        loadingDiv.className = 'message bot';
+        loadingDiv.innerText = 'Consulting Neural Network...';
+        loadingDiv.id = 'temp-loading';
+        messages.appendChild(loadingDiv);
+        messages.scrollTop = messages.scrollHeight;
+
+        try {
+            const res = await fetch('/chat', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ message: text, context: lastAnalysisResult || {} })
+            });
+            const data = await res.json();
+            document.getElementById('temp-loading')?.remove();
+
+            if (data.image) {
+                appendMessage(data.response, 'bot');
+                appendMessage(data.image, 'bot', true);
+            } else {
+                appendMessage(data.response, 'bot');
+            }
+        } catch (e) {
+            document.getElementById('temp-loading')?.remove();
+            appendMessage("I'm having trouble connecting to the neural network right now.", 'bot');
+        }
+    };
+
+    // Voice Recognition (STT) Setup
+    if ('webkitSpeechRecognition' in window) {
+        const recognition = new webkitSpeechRecognition();
+        recognition.continuous = true;
+        recognition.interimResults = false;
+
+        recognition.onstart = () => {
+            AssistantState.isListening = true;
+            micBtn?.classList.add('listening');
+        };
+
+        recognition.onresult = (event) => {
+            const transcript = event.results[event.results.length - 1][0].transcript.trim();
+            console.log("Speech:", transcript);
+
+            if (transcript.toLowerCase().includes("hey doc") || transcript.toLowerCase().includes("hey dog")) {
+                const cleaned = transcript.toLowerCase().replace(/hey doc|hey dog/g, '').trim();
+                windowEl.classList.add('active');
+                if (cleaned) sendMessage(cleaned);
+                else speak("Yes? I am listening.");
+            } else if (windowEl.classList.contains('active')) {
+                sendMessage(transcript);
+            }
+        };
+
+        recognition.onerror = () => micBtn?.classList.remove('listening');
+        recognition.onend = () => {
+            AssistantState.isListening = false;
+            micBtn?.classList.remove('listening');
+            // Auto-restart for wake-word support
+            recognition.start();
+        };
+
+        micBtn.onclick = () => {
+            if (!AssistantState.isListening) recognition.start();
+            else recognition.stop();
+        };
+
+        // Initial Start for Wake-word
+        recognition.start();
+    }
+
+    sendBtn.onclick = () => sendMessage();
+    input.onkeypress = (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            sendMessage();
+        }
+    };
+
+}
+
+function updateAnalysisContext(data) {
+    lastAnalysisResult = {
+        prediction: data.prediction,
+        bpm: data.bpm,
+        peak_count: data.rhythm ? data.rhythm.peak_count : 0,
+        affected_region: data.affected_region,
+        affected_model: data.affected_model
+    };
+}
+
 function setupTelemetry() {
     const btn = document.getElementById('upload-ecg-btn');
     const input = document.getElementById('ecg-upload-input');
@@ -399,19 +878,71 @@ function setupTelemetry() {
         spin.style.display = 'flex';
         view.style.display = 'none';
 
+        // Reset and start animation
+        const steps = document.querySelectorAll('.step-item');
+        const progressFill = document.getElementById('analysis-progress-fill');
+        const percentText = document.getElementById('analysis-percentage');
+
+        steps.forEach(s => s.classList.remove('active', 'complete'));
+
+        let currentStep = 0;
+        const totalSteps = steps.length;
+
+        const updateProgress = (stepIdx) => {
+            steps.forEach((s, i) => {
+                if (i < stepIdx) {
+                    s.classList.add('complete');
+                    s.classList.remove('active');
+                } else if (i === stepIdx) {
+                    s.classList.add('active');
+                } else {
+                    s.classList.remove('active', 'complete');
+                }
+            });
+            const p = Math.floor((stepIdx / totalSteps) * 100);
+            if (progressFill) progressFill.style.width = `${p}%`;
+            if (percentText) percentText.innerText = `${p}%`;
+        };
+
+        const runAnimation = async () => {
+            for (let i = 0; i < totalSteps; i++) {
+                updateProgress(i);
+                // Simulate variable processing time for "professional" feel
+                const delay = 400 + Math.random() * 600;
+                await new Promise(r => setTimeout(r, delay));
+            }
+            if (progressFill) progressFill.style.width = `100%`;
+            if (percentText) percentText.innerText = `100%`;
+        };
+
+        const animationPromise = runAnimation();
+
         const data = new FormData();
         data.append('file', file);
+        if (UserState.email) data.append('email', UserState.email);
 
         try {
-            const raw = await fetch('/predict-ecg', {
-                method: 'POST',
-                body: data
-            });
+            const [raw, _] = await Promise.all([
+                fetch('/predict-ecg', {
+                    method: 'POST',
+                    body: data
+                }),
+                animationPromise // Wait for animation to at least start/run
+            ]);
 
             if (!raw.ok) throw new Error('Bridge unreachable');
 
             const res = await raw.json();
+
+            // Refresh history if logged in
+            if (UserState.email) loadHistory();
+
+            // Update AI Context
+            updateAnalysisContext(res);
+
             diag.innerText = res.prediction;
+            // ... (rest of function)
+
 
             document.getElementById('res-original').src = res.images.original;
             document.getElementById('res-grayscale').src = res.images.grayscale;
@@ -470,7 +1001,7 @@ function setupTelemetry() {
                     if (sync && frame) {
                         sync.style.display = 'block';
                         // Streamlit running on default port 8501
-                        frame.src = 'http://localhost:8501/?file=' + encodeURIComponent('results/history/' + res.mat_file_generated);
+                        frame.src = 'http://localhost:8501/?file=' + encodeURIComponent('results/' + res.mat_file_generated);
 
                         commit.onclick = () => {
                             const ctrl = document.getElementById('bpm-input');
@@ -489,6 +1020,30 @@ function setupTelemetry() {
             spin.style.display = 'none';
             view.style.display = 'block';
 
+            // AUTO-HIGHLIGHT AFFECTED PART
+            if (res.affected_region) {
+                const regionToId = {
+                    'Septal': 'lv',
+                    'Anterior': 'lv',
+                    'Lateral': 'la',
+                    'Inferior': 'rv'
+                };
+                const id = regionToId[res.affected_region];
+                const el = document.getElementById(id);
+                if (el) {
+                    // Highlight Logic: 100% for affected tissue (highlighted), 25% for the rest of the heart
+                    Object.keys(TISSUE_MAP).forEach(pid => {
+                        const other = document.getElementById(pid);
+                        if (other) {
+                            other.value = (pid === id) ? 1.0 : 0.25;
+                            other.dispatchEvent(new Event('input', { bubbles: true }));
+                        }
+                    });
+
+                    if (typeof setupTissueInspector === 'function') setupTissueInspector(); // Refresh list if open
+                }
+            }
+
         } catch (err) {
             console.error(err);
             modal.classList.remove('active');
@@ -505,16 +1060,9 @@ function setupTissueInspector() {
     const reset = document.getElementById('reset-inspection-btn');
     const close = document.getElementById('close-inspector-btn');
 
-    const map = {
-        'la': 'Left Atrium', 'ra': 'Right Atrium', 'lv': 'Left Ventricle', 'rv': 'Right Ventricle',
-        'Largevessels': 'Aortic Arc', 'Smallvessels': 'Micro-vessel', 'SVenaCava': 'Sup. Vena Cava', 'IVenaCava': 'Inf. Vena Cava', 'Pulmonaryvessels': 'Pulmonary Trunk',
-        'Heartmuscles': 'Myocardium', 'sanvan': 'Conduction Nodes', 'internal': 'Interior Lattice',
-        'bicuspid': 'Mitral Valve', 'tricuspid': 'Tricuspid Valve', 'valves': 'General Valves'
-    };
-
     const build = () => {
         nexus.innerHTML = '';
-        Object.entries(map).forEach(([id, name]) => {
+        Object.entries(TISSUE_MAP).forEach(([id, name]) => {
             const div = document.createElement('div');
             div.className = 'part-entry';
             div.innerHTML = `
@@ -528,7 +1076,7 @@ function setupTissueInspector() {
                     const isClosing = el.value == 1;
 
                     // Hide everything first
-                    Object.keys(map).forEach(partId => {
+                    Object.keys(TISSUE_MAP).forEach(partId => {
                         const partEl = document.getElementById(partId);
                         if (partEl) {
                             partEl.value = 0;
@@ -550,7 +1098,7 @@ function setupTissueInspector() {
             // Check current state for active class
             const el = document.getElementById(id);
             if (el && el.value == 1) {
-                const visibleCount = Object.keys(map).filter(pid => {
+                const visibleCount = Object.keys(TISSUE_MAP).filter(pid => {
                     const e = document.getElementById(pid);
                     return e && e.value == 1;
                 }).length;
@@ -572,7 +1120,7 @@ function setupTissueInspector() {
 
     if (reset) {
         reset.onclick = () => {
-            Object.keys(map).forEach(id => {
+            Object.keys(TISSUE_MAP).forEach(id => {
                 const el = document.getElementById(id);
                 if (el) {
                     el.value = 1;
@@ -643,17 +1191,26 @@ function setupHeartViewerMode() {
                 applyOpacity(1);
                 break;
             case 'wire':
-                // NEW WIRE LOOK: Grayscale + Extreme Contrast + Brightness Boost
-                // This preserves the #000 background while turning heart lines white
-                activeTarget.style.filter = 'grayscale(1) contrast(8) brightness(2)';
-                applyOpacity(0.4);
+                // REVEAL ALL LAYERS
+                Object.keys(TISSUE_MAP).forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) {
+                        el.value = 0.7; // Higher visibility for better shape
+                        el.dispatchEvent(new Event('input', { bubbles: true }));
+                    }
+                });
+                // Cleaner Technical Wireframe Look
+                if (targetCanvas) {
+                    targetCanvas.style.filter = 'grayscale(1) contrast(4) brightness(1.2) sepia(1) hue-rotate(180deg) saturate(3)';
+                }
+                applyOpacity(0.7);
                 break;
             case 'xray':
-                activeTarget.style.filter = 'opacity(0.3) brightness(1.5) saturate(0)';
-                applyOpacity(0.3);
+                activeTarget.style.filter = 'opacity(0.15) brightness(2) saturate(0) contrast(1.5)';
+                applyOpacity(0.15);
                 break;
             case 'blueprint':
-                activeTarget.style.filter = 'hue-rotate(200deg) contrast(2) brightness(1.2) saturate(5)';
+                activeTarget.style.filter = 'hue-rotate(195deg) brightness(1.5) contrast(1.2) saturate(3) opacity(0.8)';
                 applyOpacity(0.8);
                 break;
             case 'thermal':
@@ -668,8 +1225,15 @@ function setupHeartViewerMode() {
     });
 }
 
+// Main Initialization
 function init() {
+    // 1. Core Systems
     new PulseVisualizer('ecg-canvas');
+    setupGoogleAuth();
+    setupHistoryUI();
+    setupAIChat();
+
+    // 2. Loading Screen Logic
     const ws = document.getElementById('wait-screen');
     if (ws) {
         setTimeout(() => {
@@ -677,13 +1241,18 @@ function init() {
             setTimeout(() => ws.style.display = 'none', 500);
         }, 1000);
     }
+
+    // 3. Functional Modules
     setupTelemetry();
     setupTissueInspector();
     setupHeartViewerMode();
 
-    // Legacy Hooks for Engine
+    // 4. Legacy/Engine Hooks
     window.opacitySlider = document.getElementById('opacitySlider');
     window.speed = document.getElementById('speed');
-}
 
+    // Default audio state
+    const vol = document.getElementById('mute-btn');
+    if (vol) vol.classList.add('off');
+}
 window.onload = init;

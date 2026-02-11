@@ -98,6 +98,11 @@ class CardioPulseEngine:
             norm = sc.fit_transform(res)
             df = pd.DataFrame(norm[:, 0]).T
             df.to_csv(os.path.join(output_path, f'raw_trace_{i+1}.csv'), index=False)
+
+            # SAVE RAW AMPLITUDE FOR LOCALIZATION (Fixes the "Always Septal" bug)
+            amplitude = np.max(res[:, 0]) - np.min(res[:, 0])
+            with open(os.path.join(output_path, f'raw_trace_{i+1}.amp'), 'w') as fa:
+                fa.write(str(amplitude))
             
         f.savefig(os.path.join(output_path, 'traced_contours.png'))
         plt.close(f)
@@ -118,7 +123,7 @@ class CardioPulseEngine:
 
     def diagnose_condition(self, df):
         model_path = os.path.join(os.path.dirname(__file__), 'models', 'Heart_Disease_Prediction_using_ECG.pkl')
-        model = joblib.load(model_path, mmap_mode='r')
+        model = joblib.load(model_path)
         res = model.predict(df)[0]
         mapping = {
             1: "Infarction Syndrome",
@@ -160,14 +165,58 @@ class CardioPulseEngine:
                 "peak_count": 0, "duration": 0, "signal": []
             }
 
-    def generate_digital_twin(self, segments, target_dir):
+    def localize_infarction(self, work_dir=".", diagnosis="Unknown"):
+        # If healthy, don't force a pathology region
+        if "Healthy" in diagnosis:
+            return "Global Heart (Healthy)", None
+
+        leads_map = {
+            'I': 0, 'aVR': 1, 'V1': 2, 'V4': 3,
+            'II': 4, 'aVL': 5, 'V2': 6, 'V5': 7,
+            'III': 8, 'aVF': 9, 'V3': 10, 'V6': 11
+        }
+        
+        regions = {
+            'Septal': ['V1', 'V2'],
+            'Anterior': ['V3', 'V4'],
+            'Lateral': ['I', 'aVL', 'V5', 'V6'],
+            'Inferior': ['II', 'III', 'aVF']
+        }
+        
+        scores = {}
+        for name, idx in leads_map.items():
+            path = os.path.join(work_dir, f'raw_trace_{idx+1}.amp')
+            if os.path.exists(path):
+                try:
+                    with open(path, 'r') as f:
+                        scores[name] = float(f.read())
+                except: scores[name] = 0.0
+            else: scores[name] = 0.0
+
+        region_scores = {}
+        for region, leads_list in regions.items():
+            vals = [scores.get(l, 0) for l in leads_list]
+            region_scores[region] = sum(vals) / len(vals) if vals else 0
+            
+        affected = max(region_scores, key=region_scores.get)
+        
+        # 3D Model Mapping
+        models = {
+            'Septal': 'leftventricle.glb',
+            'Anterior': 'leftventricle.glb',
+            'Lateral': 'leftatrium.glb', 
+            'Inferior': 'rightventricle.glb'
+        }
+        return affected, models.get(affected, 'leftventricle.glb')
+
+    def generate_digital_twin(self, segments, target_dir, affected_region="Unknown"):
         master = segments[-1]
         mono = color.rgb2gray(master)
         sh = gaussian(mono, sigma=0.7)
         th = threshold_otsu(sh)
         bn = sh < th
         ct = measure.find_contours(bn, 0.8)
-        if not ct: return None
+        if not ct: return None, None
         
         c = max(ct, key=lambda x: len(x))
         c = c[c[:, 1].argsort()]
@@ -192,7 +241,8 @@ class CardioPulseEngine:
             'bpm': bpm,
             'peaks': np.array(rhythm['peaks']).reshape(1, -1),
             'intervals': np.array(rhythm['intervals']).reshape(1, -1),
-            'hrv': rhythm['hrv']
+            'hrv': rhythm['hrv'],
+            'affected_region': str(affected_region)
         }
         
         full = os.path.join(target_dir, "latest_analysis.mat")

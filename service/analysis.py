@@ -45,7 +45,7 @@ st.markdown("""
     """, unsafe_allow_html=True)
 
 def load_data():
-    file_path = st.query_params.get("file", "results/history/latest_analysis.mat")
+    file_path = st.query_params.get("file", "results/latest_analysis.mat")
     if os.path.exists(file_path):
         return scipy.io.loadmat(file_path)
     return None
@@ -58,12 +58,28 @@ st.markdown("Automated Signal Acquisition and HRV Analysis")
 if data is not None:
     # Extract data with safety checks
     ecg = data['ECG'].flatten()
-    bpm = float(data['bpm'])
+    bpm = float(data['bpm'].item()) if hasattr(data['bpm'], 'item') else float(data['bpm'])
     
     # Use pre-calculated rhythm data
-    peaks = data['peaks'].flatten() if 'peaks' in data else []
-    intervals = data['intervals'].flatten() if 'intervals' in data else []
-    hrv = float(data['hrv']) if 'hrv' in data else 0.0
+    peaks = data['peaks'].flatten().tolist() if 'peaks' in data else []
+    intervals = data['intervals'].flatten().tolist() if 'intervals' in data else []
+    
+    # Safe extraction of HRV
+    val_hrv = data.get('hrv', 0.0)
+    try:
+        hrv = float(val_hrv.item()) if hasattr(val_hrv, 'item') else float(val_hrv)
+    except:
+        hrv = 0.0
+        
+    # Safe extraction of Affected Region
+    try:
+        ar_raw = data.get('affected_region', ['Unknown'])
+        if isinstance(ar_raw, (np.ndarray, list)) and len(ar_raw) > 0:
+            affected_region = str(ar_raw[0])
+        else:
+            affected_region = str(ar_raw)
+    except:
+        affected_region = "Analyzing..."
     
     duration = len(ecg) / 500  # assuming 500Hz
     
@@ -77,6 +93,17 @@ if data is not None:
         st.metric("HRV (SDNN)", f"{hrv:.2f}", help="Standard Deviation of Normal-to-Normal Intervals")
     with col4:
         st.metric("Duration", f"{duration:.1f} s")
+        
+    st.divider()
+    
+    # New: Affected Region Highlight
+    st.markdown(f"""
+    <div style="background: rgba(239, 68, 68, 0.1); border: 1px solid #ef4444; border-radius: 10px; padding: 20px; text-align: center; margin-bottom: 30px;">
+        <h3 style="color: #ef4444; margin:0;">DETECTED REGION OF INTEREST</h3>
+        <h1 style="color: white; font-size: 3em; margin: 10px 0;">{affected_region.upper()}</h1>
+        <p style="color: #cbd5e1;">Based on Clinical Lead Deviation Analysis</p>
+    </div>
+    """, unsafe_allow_html=True)
 
     st.divider()
 

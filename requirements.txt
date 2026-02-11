@@ -7,5 +7,7 @@ numpy
 pandas
 scipy
 joblib
-scikit-learn==1.2.2
+scikit-learn
 natsort
+streamlit
+plotly
