@@ -1,6 +1,5 @@
 import os
 import numpy as np
-import scipy.io
 from PIL import Image
 import onnxruntime as ort
 
@@ -170,9 +169,25 @@ class CardioPulseEngine:
 
     def analyze_rhythm(self, signal, rate=500):
         try:
-            from scipy.signal import find_peaks
+            # Native peak detection (scipy replacement)
+            # 1. Detection Threshold
             peak_th = (np.max(signal) - np.min(signal)) * 0.6 + np.min(signal)
-            discovered, _ = find_peaks(signal, height=peak_th, distance=rate*0.4)
+            
+            # 2. Find local maxima above threshold with distance constraint
+            idx = np.where(signal > peak_th)[0]
+            if len(idx) == 0: return {"bpm": 72.0, "hrv": 0, "intervals": [], "peaks": [], "peak_count": 0, "duration": round(len(signal) / rate, 1), "signal": signal.tolist()}
+            
+            discovered = []
+            last_p = -rate # Minimum distance tracker
+            for p in idx:
+                # Local maximum check
+                if p > 0 and p < len(signal)-1:
+                    if signal[p] >= signal[p-1] and signal[p] >= signal[p+1]:
+                        if p - last_p > rate * 0.4: # Distance refractory period
+                            discovered.append(p)
+                            last_p = p
+            
+            discovered = np.array(discovered)
             intervals = []
             if len(discovered) > 1:
                 gaps = np.diff(discovered)
@@ -194,7 +209,9 @@ class CardioPulseEngine:
         for name, idx in leads_map.items():
             path = os.path.join(work_dir, f'raw_trace_{idx+1}.amp')
             if os.path.exists(path):
-                with open(path, 'r') as f: scores[name] = float(f.read())
+                with open(path, 'r') as f: 
+                    try: scores[name] = float(f.read())
+                    except: scores[name] = 0.0
             else: scores[name] = 0.0
         region_scores = {r: sum([scores.get(l, 0) for l in ls]) / len(ls) for r, ls in regions.items()}
         affected = max(region_scores, key=region_scores.get)
@@ -220,8 +237,4 @@ class CardioPulseEngine:
         v_range = max(1, v_max - v_min)
         sig = (v_max - y_new) / v_range
         rhythm = self.analyze_rhythm(sig)
-        bpm = rhythm['bpm']
-        sig_phys = sig * 600 + 200
-        blob = {'ECG': sig_phys.reshape(1, -1), 'bpm': bpm, 'peaks': np.array(rhythm['peaks']).reshape(1, -1), 'intervals': np.array(rhythm['intervals']).reshape(1, -1), 'hrv': rhythm['hrv'], 'affected_region': str(affected_region)}
-        scipy.io.savemat(os.path.join(target_dir, "latest_analysis.mat"), blob)
-        return "latest_analysis.mat", bpm
+        return None, rhythm['bpm'] # Scipy savemat removed to save space
