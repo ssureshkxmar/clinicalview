@@ -11,9 +11,6 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from PIL import Image
 import numpy as np
-from skimage import color, measure
-from skimage.filters import gaussian, threshold_otsu
-from skimage.transform import resize
 
 # Add root to path for imports
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -252,21 +249,27 @@ async def process_pulse(file: UploadFile = File(...), email: str = Form(None)):
         mat_file, twin_bpm = processor.generate_digital_twin(channels, OUTPUT_CACHE, affected_region)
         
         try:
-            # Simple rhythmic analysis on master lead
-            mono_m = np.dot(channels[-1][...,:3], [0.2989, 0.5870, 0.1140]) if len(channels[-1].shape) == 3 else channels[-1]
-            sh_m = gaussian(mono_m, sigma=0.7)
-            th_m = threshold_otsu(sh_m)
-            bn_m = sh_m < th_m
-            ct_m = measure.find_contours(bn_m, 0.8)
-            if ct_m:
-                c = max(ct_m, key=lambda x: len(x))
-                c = c[c[:, 1].argsort()]
-                xp = c[:, 1]
-                fp = c[:, 0]
+            # Simple rhythmic analysis on master lead (using native trace logic)
+            master = channels[-1]
+            mono_m = np.dot(master[...,:3], [0.2989, 0.5870, 0.1140]) if len(master.shape) == 3 else master
+            mono_m = mono_m.astype(float) / 255.0
+            
+            # Simple trace extraction
+            from engine.heartbeat import custom_otsu
+            th_m = custom_otsu(mono_m)
+            bn_m = (mono_m < th_m)
+            
+            trace_m = []
+            for col in range(bn_m.shape[1]):
+                black = np.where(bn_m[:, col])[0]
+                if len(black) > 0: trace_m.append([np.mean(black), col])
+            
+            if trace_m:
+                trace_m = np.array(trace_m)
+                xp, fp = trace_m[:, 1], trace_m[:, 0]
                 x_new = np.linspace(xp.min(), xp.max(), 2500)
                 y_new = np.interp(x_new, xp, fp)
-                v_max = np.max(y_new)
-                v_min = np.min(y_new)
+                v_max, v_min = np.max(y_new), np.min(y_new)
                 v_range = max(1, v_max - v_min)
                 sig_m = (v_max - y_new) / v_range
                 rhythm_data = processor.analyze_rhythm(sig_m)
