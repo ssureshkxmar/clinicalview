@@ -386,13 +386,16 @@ async function loadHistoryItem(id) {
         const twin = document.getElementById('digital-twin-bridge');
         const trigger = document.getElementById('approve-digital-twin');
         const sync = document.getElementById('advanced-analysis-section');
-        const frame = document.getElementById('analysis-iframe');
 
-        if (twin && data.mat_file_generated) {
+        if (data.rhythm) {
             twin.style.display = 'block';
             trigger.onclick = () => {
                 sync.style.display = 'block';
-                frame.src = 'http://localhost:8501/?file=' + encodeURIComponent('results/' + data.mat_file_generated);
+                renderAdvancedCharts(data.rhythm);
+                document.getElementById('adv-bpm').innerText = data.bpm;
+                document.getElementById('adv-peaks').innerText = data.rhythm.peak_count;
+                document.getElementById('adv-hrv').innerText = data.rhythm.hrv;
+                document.getElementById('adv-duration').innerText = data.rhythm.duration + 's';
                 sync.scrollIntoView({ behavior: 'smooth' });
             }
         }
@@ -997,11 +1000,13 @@ function setupTelemetry() {
             if (twin) {
                 twin.style.display = 'block';
                 trigger.onclick = () => {
-                    const frame = document.getElementById('analysis-iframe');
-                    if (sync && frame) {
+                    if (sync && res.rhythm) {
                         sync.style.display = 'block';
-                        // Streamlit running on default port 8501
-                        frame.src = 'http://localhost:8501/?file=' + encodeURIComponent('results/' + res.mat_file_generated);
+                        renderAdvancedCharts(res.rhythm);
+                        document.getElementById('adv-bpm').innerText = res.bpm;
+                        document.getElementById('adv-peaks').innerText = res.rhythm.peak_count;
+                        document.getElementById('adv-hrv').innerText = res.rhythm.hrv;
+                        document.getElementById('adv-duration').innerText = res.rhythm.duration + 's';
 
                         commit.onclick = () => {
                             const ctrl = document.getElementById('bpm-input');

@@ -434,11 +434,48 @@
 
                     <div id="advanced-analysis-section"
                         style="display: none; margin-top: 24px; border-top: 2px solid var(--border); padding-top: 24px;">
-                        <iframe id="analysis-iframe"
-                            style="width: 100%; height: 800px; border: none; border-radius: 12px; background: #020617;"></iframe>
+                        <div
+                            style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; margin-bottom: 25px;">
+                            <div class="metric-card">
+                                <span class="metric-label">AVG BPM</span>
+                                <span id="adv-bpm" class="metric-value">--</span>
+                            </div>
+                            <div class="metric-card">
+                                <span class="metric-label">R-PEAKS</span>
+                                <span id="adv-peaks" class="metric-value">--</span>
+                            </div>
+                            <div class="metric-card">
+                                <span class="metric-label">HRV (ms)</span>
+                                <span id="adv-hrv" class="metric-value">--</span>
+                            </div>
+                            <div class="metric-card">
+                                <span class="metric-label">SIGNAL LEN</span>
+                                <span id="adv-duration" class="metric-value">--</span>
+                            </div>
+                        </div>
+
+                        <div class="chart-container" style="margin-bottom: 20px;">
+                            <span class="chart-title">🟦 ECG NEURAL EXTRACTION (MASTER LEAD)</span>
+                            <canvas id="main-signal-trace"
+                                style="width: 100%; height: 300px; background: rgba(0,0,0,0.2); border-radius: 8px;"></canvas>
+                        </div>
+
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px;">
+                            <div class="chart-container">
+                                <span class="chart-title">⏱️ R-R TACHOGRAM</span>
+                                <canvas id="main-tachogram"
+                                    style="width: 100%; height: 250px; background: rgba(0,0,0,0.2); border-radius: 8px;"></canvas>
+                            </div>
+                            <div class="chart-container">
+                                <span class="chart-title">📊 R-R DISTRIBUTION</span>
+                                <canvas id="main-distribution"
+                                    style="width: 100%; height: 250px; background: rgba(0,0,0,0.2); border-radius: 8px;"></canvas>
+                            </div>
+                        </div>
 
                         <button id="apply-to-simulation" class="action-trigger"
-                            style="background: var(--secondary); margin-top: 20px;">🧬 COMMIT TO LIVE MONITOR</button>
+                            style="background: var(--secondary); width: 100%;">🧬 COMMIT ANALYSED DYNAMICS TO
+                            ENGINE</button>
                     </div>
                 </div>
             </div>

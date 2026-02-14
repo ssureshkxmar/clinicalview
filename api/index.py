@@ -128,13 +128,16 @@ async def add_security_headers(request, call_next):
     response.headers["Content-Security-Policy"] = "default-src * 'unsafe-inline' 'unsafe-eval' data: blob:; font-src * data:; frame-src 'self' https://accounts.google.com http://localhost:8501; img-src * data: blob:; script-src * 'unsafe-inline' 'unsafe-eval';"
     return response
 
-processor = CardioPulseEngine()
-# Vercel's only writable directory is /tmp, but for local use verify path
-OUTPUT_CACHE = os.path.join(os.getcwd(), "results")
+# Vercel's only writable directory is /tmp
+if os.name == 'posix':
+    OUTPUT_CACHE = "/tmp/results"
+else:
+    OUTPUT_CACHE = os.path.join(os.getcwd(), "results")
+
 HISTORY_DB = os.path.join(OUTPUT_CACHE, "history_db.json")
 
 if not os.path.exists(OUTPUT_CACHE):
-    os.makedirs(OUTPUT_CACHE)
+    os.makedirs(OUTPUT_CACHE, exist_ok=True)
 
 if not os.path.exists(HISTORY_DB):
     with open(HISTORY_DB, 'w') as f:
