@@ -16,20 +16,6 @@ import numpy as np
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.heartbeat import CardioPulseEngine
 
-import sys
-
-# Patch missing attribute for sklearn 1.8 compatibility
-import sklearn.metrics._scorer
-def _passthrough_scorer(*args, **kwargs):
-    return 0.0
-
-# 1. Patch sklearn location
-if not hasattr(sklearn.metrics._scorer, '_passthrough_scorer'):
-    sklearn.metrics._scorer._passthrough_scorer = _passthrough_scorer
-
-# 2. Patch __main__ location (required because the patched model was saved from a script running as __main__)
-setattr(sys.modules['__main__'], '_passthrough_scorer', _passthrough_scorer)
-
 app = FastAPI()
 processor = CardioPulseEngine()
 

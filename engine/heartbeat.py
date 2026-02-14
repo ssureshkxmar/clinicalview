@@ -1,48 +1,46 @@
-from PIL import Image
-import joblib
-import numpy as np
 import os
-from natsort import natsorted
+import numpy as np
 import scipy.io
-import datetime
-from sklearn.preprocessing import MinMaxScaler
+from PIL import Image
+import onnxruntime as ort
 
 def custom_otsu(image):
     """Pure Numpy implementation of Otsu's thresholding."""
     flat = image.ravel()
     hist = np.histogram(flat, bins=256, range=(0, 1))[0]
     total = len(flat)
-    
     current_max = 0
     threshold = 0
     sum_total = np.dot(np.arange(256), hist)
     sum_back = 0
     weight_back = 0
-    
     for i in range(256):
         weight_back += hist[i]
         if weight_back == 0: continue
         weight_fore = total - weight_back
         if weight_fore == 0: break
-        
         sum_back += i * hist[i]
         mu_back = sum_back / weight_back
         mu_fore = (sum_total - sum_back) / weight_fore
-        
         var_between = weight_back * weight_fore * (mu_back - mu_fore) ** 2
         if var_between > current_max:
             current_max = var_between
             threshold = i
-            
     return threshold / 255.0
 
 def simple_gaussian(image, sigma=1):
-    """Basic box blur approximation of Gaussian for noise reduction."""
-    # For Vercel size limits, we use a simple mean filter as a proxy for Gaussian
-    # or just return the image if blur isn't strictly necessary for the trace.
-    return image # In this specific ECG context, we can skip blur if thresholding is robust
+    return image
 
 class CardioPulseEngine:
+    def __init__(self):
+        self.models_dir = os.path.join(os.path.dirname(__file__), 'models')
+        self.pca_sess = None
+        self.clf_sessions = []
+
+    def _get_session(self, name):
+        p = os.path.join(self.models_dir, name)
+        return ort.InferenceSession(p, providers=['CPUExecutionProvider'])
+
     def load_frame(self, source):
         img = Image.open(source)
         if img.mode != 'RGB':
@@ -54,9 +52,7 @@ class CardioPulseEngine:
             gray = np.dot(img[...,:3], [0.2989, 0.5870, 0.1140])
         else:
             gray = img
-        # Normalize to 0-1
         gray = gray.astype(float) / 255.0
-        # Resize using PIL
         pil_gray = Image.fromarray((gray * 255).astype(np.uint8)).resize((2213, 1572))
         return np.array(pil_gray) / 255.0
 
@@ -104,14 +100,11 @@ class CardioPulseEngine:
         Image.fromarray(bn_l).save(os.path.join(output_path, 'processed_master.png'))
 
     def trace_contours(self, segments, output_path="."):
-        """Optimized signal extraction without skimage.measure.find_contours."""
         for i, s in enumerate(segments[:12]):
             mono = np.dot(s[...,:3], [0.2989, 0.5870, 0.1140]) if len(s.shape) == 3 else s
             mono = mono.astype(float) / 255.0
             th = custom_otsu(mono)
             bn = (mono < th)
-            
-            # Simple column-based signal tracker (Finds the lowest black pixel in each column)
             h, w = bn.shape
             trace = []
             for col in range(w):
@@ -126,8 +119,10 @@ class CardioPulseEngine:
                 indices = np.linspace(0, len(trace) - 1, 255).astype(int)
                 res = trace[indices]
             
-            sc = MinMaxScaler()
-            norm = sc.fit_transform(res)
+            # Manual MinMax Scaling
+            v_max, v_min = np.max(res, axis=0), np.min(res, axis=0)
+            norm = (res - v_min) / (v_max - v_min + 1e-8)
+            
             np.savetxt(os.path.join(output_path, f'raw_trace_{i+1}.csv'), norm[:, 0].reshape(1, -1), delimiter=',', fmt='%.6f')
 
             amplitude = np.max(res[:, 0]) - np.min(res[:, 0])
@@ -143,20 +138,35 @@ class CardioPulseEngine:
             if os.path.exists(path):
                 data = np.loadtxt(path, delimiter=',')
                 parts.append(data.reshape(1, -1))
-        if not parts: return np.zeros((1, 255 * 12))
-        return np.hstack(parts)
+        if not parts: return np.zeros((1, 255 * 12), dtype=np.float32)
+        return np.hstack(parts).astype(np.float32)
 
     def compress_data(self, data):
-        model_path = os.path.join(os.path.dirname(__file__), 'models', 'PCA_ECG (1).pkl')
-        pca = joblib.load(model_path)
-        return pca.transform(data)
+        if self.pca_sess is None:
+            self.pca_sess = self._get_session('pca.onnx')
+        inputs = {self.pca_sess.get_inputs()[0].name: data}
+        res = self.pca_sess.run(None, inputs)
+        return res[0]
 
-    def diagnose_condition(self, df):
-        model_path = os.path.join(os.path.dirname(__file__), 'models', 'Heart_Disease_Prediction_using_ECG.pkl')
-        model = joblib.load(model_path)
-        res = model.predict(df)[0]
+    def diagnose_condition(self, data):
+        # Majority Vote implementation
+        votes = []
+        if not self.clf_sessions:
+            for i in range(5):
+                try: self.clf_sessions.append(self._get_session(f'est_{i}.onnx'))
+                except: pass
+        
+        for sess in self.clf_sessions:
+            inputs = {sess.get_inputs()[0].name: data}
+            res = sess.run(None, inputs)
+            votes.append(int(res[0][0]))
+            
+        # Modal vote
+        from collections import Counter
+        final = Counter(votes).most_common(1)[0][0]
+        
         mapping = {1: "Infarction Syndrome", 0: "Irregular Cardiac Rhythm", 2: "Healthy Cardiac Profile", 3: "Previous Ischemic Event"}
-        return mapping.get(res, "Unknown Anomaly")
+        return mapping.get(final, "Unknown Anomaly")
 
     def analyze_rhythm(self, signal, rate=500):
         try:
