@@ -9,8 +9,7 @@ from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
-import matplotlib
-import matplotlib.image
+from PIL import Image
 import numpy as np
 from skimage import color, measure
 from skimage.filters import gaussian, threshold_otsu
@@ -34,9 +33,8 @@ if not hasattr(sklearn.metrics._scorer, '_passthrough_scorer'):
 # 2. Patch __main__ location (required because the patched model was saved from a script running as __main__)
 setattr(sys.modules['__main__'], '_passthrough_scorer', _passthrough_scorer)
 
-matplotlib.use('Agg')
-
 app = FastAPI()
+processor = CardioPulseEngine()
 
 import base64
 
@@ -217,7 +215,7 @@ async def process_pulse(file: UploadFile = File(...), email: str = Form(None)):
         diagnosis = processor.diagnose_condition(compressed)
 
         gray_path = os.path.join(OUTPUT_CACHE, "mono_preview.png")
-        matplotlib.image.imsave(gray_path, mono, cmap='gray')
+        Image.fromarray((mono * 255).astype(np.uint8)).save(gray_path)
 
         def to_b64(name):
             p = os.path.join(OUTPUT_CACHE, name)
@@ -250,11 +248,12 @@ async def process_pulse(file: UploadFile = File(...), email: str = Form(None)):
         # 1. Localization (Run ALWAYS)
         affected_region, affected_model = processor.localize_infarction(work_dir=OUTPUT_CACHE, diagnosis=diagnosis)
         
-        # 2. Generate Digital Twin Data for Streamlit (pass affected region)
+        # 2. Generate Digital Twin Data (pass affected region)
         mat_file, twin_bpm = processor.generate_digital_twin(channels, OUTPUT_CACHE, affected_region)
         
         try:
-            mono_m = color.rgb2gray(channels[-1])
+            # Simple rhythmic analysis on master lead
+            mono_m = np.dot(channels[-1][...,:3], [0.2989, 0.5870, 0.1140]) if len(channels[-1].shape) == 3 else channels[-1]
             sh_m = gaussian(mono_m, sigma=0.7)
             th_m = threshold_otsu(sh_m)
             bn_m = sh_m < th_m
@@ -271,21 +270,18 @@ async def process_pulse(file: UploadFile = File(...), email: str = Form(None)):
                 v_range = max(1, v_max - v_min)
                 sig_m = (v_max - y_new) / v_range
                 rhythm_data = processor.analyze_rhythm(sig_m)
-                # Overwrite BPM with the one from digital twin if more accurate
                 if twin_bpm: rhythm_data['bpm'] = twin_bpm
         except Exception as re:
             print(f"Rhythm Extraction Failure: {re}")
 
-        # Localization already done above
-        # affected_region and affected_model are available
-
+        # Build results payload (Numpy compatible)
         result_payload = {
             "prediction": diagnosis,
             "affected_region": affected_region,
             "affected_model": affected_model,
             "images": visuals,
-            "signal_1d": features.head(5).to_dict(orient='records'),
-            "dimensional_reduction": compressed.head(5).to_dict(orient='records'),
+            "signal_1d": features[:5].tolist(), # Numpy to list
+            "dimensional_reduction": compressed[:5].tolist(), # Numpy to list
             "bpm": rhythm_data['bpm'],
             "rhythm": rhythm_data,
             "mat_file_generated": mat_file,

@@ -2,10 +2,9 @@ fastapi
 uvicorn
 python-multipart
 scikit-image
-matplotlib
 numpy
-pandas
 scipy
 joblib
 scikit-learn
 natsort
+Pillow
